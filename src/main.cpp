@@ -73,8 +73,10 @@ int main(int argc, char* argv[]) {
         std::cerr << "OPENROUTER_API_KEY is not set" << std::endl;
         return 1;
     }
-
-    cpr::Response response = cpr::Post(
+    while (true)
+    {
+        std::cerr << 1 << "\n";
+        cpr::Response response = cpr::Post(
         cpr::Url{base_url + "/chat/completions"},
         cpr::Header{
             {"Authorization", "Bearer " + api_key},
@@ -82,46 +84,55 @@ int main(int argc, char* argv[]) {
         },
         cpr::Body{request_body.dump()}
     );
-
-    if (response.status_code != 200) {
-        std::cerr << "HTTP error: " << response.status_code << std::endl;
-        return 1;
-    }
-
-    json result = json::parse(response.text);
-
-    if (!result.contains("choices") || result["choices"].empty()) {
-        std::cerr << "No choices in response" << std::endl;
-        return 1;
-    }
-    else if (result.contains("choices"))
-    {
-        for (const auto& tool_calls : result["choices"][0]["message"]["tool_calls"])
-        {
-            std::string name=tool_calls["function"]["name"].get<std::string>();
-            std::string args=tool_calls["function"]["arguments"].get<std::string>();
-            int pos=0;
-            std::string path=getNextWord(args, pos, ":");
-            path=getNextWord(args, pos, ": }");
-            path=path.substr(1, (int)path.size()-2);
-            FILE *f;
-            if (f=fopen(path.c_str(), "r"))
-            {
-                char buff[4096];
-                std::string file_contents;
-                while (ssize_t n=fread(buff, 1, sizeof(buff), f))
-                {
-                    for (int i=0;i<n;i++)
-                        file_contents.append(1, buff[i]);
-                }
-                std::cout << file_contents;
-            }
-            else
-                std::cerr << "Could not open file " << path << "\n";
+        if (response.status_code != 200) {
+            std::cerr << "HTTP error: " << response.status_code << std::endl;
+            return 1;
         }
-    }
-    if (!result["choices"][0]["message"].contains("tool_calls") || result["choices"][0]["message"]["tool_calls"].empty())
-        std::cout << result["choices"][0]["message"]["content"].get<std::string>();
 
+        json result = json::parse(response.text);
+        request_body["messages"].push_back(result["choices"][0]["message"]);
+        if (!result.contains("choices") || result["choices"].empty()) {
+            std::cerr << "No choices in response" << std::endl;
+            return 1;
+        }
+        if (!result["choices"][0]["message"].contains("tool_calls") || result["choices"][0]["message"]["tool_calls"].empty())
+        {
+            std::cout << result["choices"][0]["message"]["content"].get<std::string>();
+            break;
+        }
+            for (const auto& tool_calls : result["choices"][0]["message"]["tool_calls"])
+            {
+                std::string name=tool_calls["function"]["name"].get<std::string>();
+                std::string args=tool_calls["function"]["arguments"].get<std::string>();
+                std::string id=tool_calls["id"].get<std::string>();
+                if (name=="Read")
+                {
+                    int pos=0;
+                    std::string path=getNextWord(args, pos, ":");
+                    path=getNextWord(args, pos, ": }");
+                    path=path.substr(1, (int)path.size()-2);
+                    FILE *f;
+                    if (f=fopen(path.c_str(), "r"))
+                    {
+                        char buff[4096];
+                        std::string file_contents;
+                        while (ssize_t n=fread(buff, 1, sizeof(buff), f))
+                        {
+                            for (int i=0;i<n;i++)
+                                file_contents.append(1, buff[i]);
+                        }
+                        std::cerr << file_contents << "\n";
+                        json wr = {
+                            {"role", "tool"},
+                            {"tool_call_id", id},
+                            {"content", file_contents}
+                        };
+                        request_body["messages"].push_back(wr);
+                    }
+                    else
+                        std::cerr << "Could not open file " << path << "\n";
+                }
+            }
+    }
     return 0;
 }
