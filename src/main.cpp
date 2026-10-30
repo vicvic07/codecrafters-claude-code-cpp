@@ -55,6 +55,40 @@ int main(int argc, char* argv[]) {
                         }
                     }
                 }
+            },
+            {
+                {"type", "function"},
+                {"function",
+                    {
+                        {"name", "Write"},
+                        {"description", "Write content to a file"},
+                        {"parameters",
+                            {
+                                {"required", json::array({
+                                        "file_path", "content"
+                                })},
+                                {"type", "object"},
+                                {"properties",
+                                    {
+                                        {
+                                            "file_path",
+                                            {
+                                                {"type", "string"},
+                                                {"description", "The path to the file to read"}
+                                            }
+                                        }
+                                    }
+                                },
+                                {"content",
+                                    {
+                                        {"type", "string"},
+                                        {"description", "The content to write to the file"}
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         })}
     };
@@ -75,7 +109,6 @@ int main(int argc, char* argv[]) {
     }
     while (true)
     {
-        std::cerr << 1 << "\n";
         cpr::Response response = cpr::Post(
         cpr::Url{base_url + "/chat/completions"},
         cpr::Header{
@@ -103,14 +136,11 @@ int main(int argc, char* argv[]) {
             for (const auto& tool_calls : result["choices"][0]["message"]["tool_calls"])
             {
                 std::string name=tool_calls["function"]["name"].get<std::string>();
-                std::string args=tool_calls["function"]["arguments"].get<std::string>();
                 std::string id=tool_calls["id"].get<std::string>();
                 if (name=="Read")
                 {
-                    int pos=0;
-                    std::string path=getNextWord(args, pos, ":");
-                    path=getNextWord(args, pos, ": }");
-                    path=path.substr(1, (int)path.size()-2);
+                    json args = json::parse(tool_calls["function"]["arguments"].get<std::string>());
+                    std::string path=args["file_path"].get<std::string>();
                     FILE *f;
                     if (f=fopen(path.c_str(), "r"))
                     {
@@ -131,6 +161,20 @@ int main(int argc, char* argv[]) {
                     }
                     else
                         std::cerr << "Could not open file " << path << "\n";
+                }
+                if (name=="Write")
+                {
+                    json args = json::parse(tool_calls["function"]["arguments"].get<std::string>());
+                    std::string path=args["file_path"].get<std::string>();
+                    std::string content=args["content"].get<std::string>();
+                    std::ofstream g(path);
+                    g.write(content.c_str(), content.size());
+                    json wr = {
+                        {"role", "tool"},
+                        {"tool_call_id", id},
+                        {"content", "Wrote the received content to the specified file"}
+                    };
+                    request_body["messages"].push_back(wr);
                 }
             }
     }
