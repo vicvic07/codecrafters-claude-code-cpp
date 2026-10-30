@@ -1,6 +1,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <string>
+#include <unistd.h>
 
 #include <cpr/cpr.h>
 #include <nlohmann/json.hpp>
@@ -89,6 +90,33 @@ int main(int argc, char* argv[]) {
                         }
                     }
                 }
+            },
+            {
+                {"type", "function"},
+                {"function",
+                    {
+                        {"name", "Bash"},
+                        {"description", "Execute a shell command"},
+                        {"parameters",
+                            {
+                                {"required", json::array({
+                                        "command"
+                                })},
+                                {"type", "object"},
+                                {"properties",
+                                    {
+                                        {"command",
+                                            {
+                                                {"type", "string"},
+                                                {"description", "The command to execute"}
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         })}
     };
@@ -162,7 +190,7 @@ int main(int argc, char* argv[]) {
                     else
                         std::cerr << "Could not open file " << path << "\n";
                 }
-                if (name=="Write")
+                else if (name=="Write")
                 {
                     json args = json::parse(tool_calls["function"]["arguments"].get<std::string>());
                     std::string path=args["file_path"].get<std::string>();
@@ -173,6 +201,25 @@ int main(int argc, char* argv[]) {
                         {"role", "tool"},
                         {"tool_call_id", id},
                         {"content", "Wrote the received content to the specified file"}
+                    };
+                    request_body["messages"].push_back(wr);
+                }
+                else if (name=="Bash")
+                {
+                    json args = json::parse(tool_calls["function"]["arguments"].get<std::string>());
+                    std::string command = args["command"];
+                    FILE* f=popen (command.c_str(), "r");
+                    std::string ret;
+                    char buff[4096];
+                    while (ssize_t n=fread (buff, 1, sizeof(buff), f))
+                    {
+                        for (int i=0;i<n;i++)
+                            ret.append(1, buff[i]);
+                    }
+                    json wr = {
+                        {"role", "tool"},
+                        {"tool_call_id", id},
+                        {"content", ret}
                     };
                     request_body["messages"].push_back(wr);
                 }
