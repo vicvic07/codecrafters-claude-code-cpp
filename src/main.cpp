@@ -7,6 +7,7 @@
 #include <nlohmann/json.hpp>
 
 using json = nlohmann::json;
+namespace fs = std::filesystem;
 std::string getNextWord(const std::string &input, int &pos, const char *ch)
 {
     std::string ret="";
@@ -23,10 +24,58 @@ int main(int argc, char* argv[]) {
     }
 
     std::string prompt = argv[2];
+    std::string wr="You have access to the following skills:\n\n";
+    if (fs::exists(".claude/skills/"))
+    {
+        for (const auto& entry : fs::directory_iterator(".claude/skills/"))
+        {
+            if (entry.is_directory())
+            {
+                std::cerr << entry.path() << "\n";
+                for (const auto& file : fs::directory_iterator(entry.path()))
+                {
+                    if (file.is_regular_file() && file.path().filename()=="SKILL.md")
+                    {
+                        FILE *f;
+                        if (f=fopen((".claude/skills/"+std::string(entry.path().filename())+"/"+std::string(file.path().filename())).c_str(), "r"))
+                        {
+                            std::string content="";
+                            char buff[4096];
+                            while (ssize_t n = fread(buff, 1, sizeof(buff), f))
+                            {
+                                for (int i=0;i<n;i++)
+                                    content.append(1, buff[i]);
+                            }
+                            std::string name="";
+                            std::string desc="";
+                            int pos=0;
+                            while (pos<content.size())
+                            {
+                                std::string nxt = getNextWord (content, pos, "\n\r\t -:");
+                                if (nxt=="name")
+                                    name = getNextWord (content, pos, "\n\r\t -:");
+                                else if (nxt == "description")
+                                {
+                                    ++pos;
+                                    desc = getNextWord (content, pos, "-");
+                                }
+                            }
+                            wr+="- "+name+":"+desc;
+                        }
+                        else
+                            std::cerr << "Couldn't open SKILL.md for " << entry.path().filename() << "!\n";
+                    }
+                }
+            }
+        }
+    }
+    if (!prompt.empty() && prompt[0]=='/')
+        prompt=".claude/skills"+prompt+"/SKILL.md";
     json request_body = {
         {"model", "anthropic/claude-haiku-4.5"},
         {"messages", json::array({
-            {{"role", "user"}, {"content", prompt}}
+            {{"role", "user"}, {"content", prompt}},
+            {{"role", "system"}, {"content", wr}}
         })},
         {"tools", json::array({
             {
