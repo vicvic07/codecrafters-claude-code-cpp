@@ -1,6 +1,6 @@
 {
-    "dependencies": [
-        "cpr",
-        "nlohmann-json"
-    ]
+  "dependencies" : [ "nlohmann-json", {
+    "name" : "cpr",
+    "version>=" : "1.15.1"
+  } ]
 }

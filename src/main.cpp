@@ -8,6 +8,8 @@
 
 using json = nlohmann::json;
 namespace fs = std::filesystem;
+std::set<std::string> skills;
+std::string arguments="";
 std::string getNextWord(const std::string &input, int &pos, const char *ch)
 {
     std::string ret="";
@@ -61,6 +63,7 @@ int main(int argc, char* argv[]) {
                                 }
                             }
                             wr+="- "+name+":"+desc;
+                            skills.insert(name);
                         }
                         else
                             std::cerr << "Couldn't open SKILL.md for " << entry.path().filename() << "!\n";
@@ -70,7 +73,27 @@ int main(int argc, char* argv[]) {
         }
     }
     if (!prompt.empty() && prompt[0]=='/')
-        prompt=".claude/skills"+prompt+"/SKILL.md";
+    {
+        std::vector<std::string> paths;
+        int pos=0;
+        std::vector<std::string> args;
+        while (pos<prompt.size())
+        {
+            std::string nxt = getNextWord(prompt, pos, " ");
+            if (nxt.empty())
+                break;
+            if (nxt[0]=='/')
+            {
+                if (skills.contains(nxt.substr(1, (int)nxt.size()-1)))
+                    paths.push_back(nxt);
+                else
+                    args.push_back(nxt);
+            }
+            else
+                args.push_back(nxt);
+        }
+        prompt=".claude/skills"+paths[0]+"/SKILL.md";
+    }
     json request_body = {
         {"model", "anthropic/claude-haiku-4.5"},
         {"messages", json::array({
