@@ -27,13 +27,41 @@ int main(int argc, char* argv[]) {
 
     std::string prompt = argv[2];
     std::string wr="You have access to the following skills:\n\n";
+    std::vector<std::string> args;
+    std::set<std::string> paths;
+    std::map<std::string, std::string> content_desc_skills;
+    if (!prompt.empty() && prompt[0]=='/')
+    {
+        int pos=0;
+        while (pos<prompt.size())
+        {
+            std::string nxt = getNextWord(prompt, pos, " ");
+            if (nxt.empty())
+                break;
+            args.push_back(nxt);
+        }
+    }
+    if (fs::exists(".claude/skills/"))
+        for (const auto& entry : fs::directory_iterator(".claude/skills/"))
+            if (entry.is_directory())
+                skills.insert("/"+std::string(entry.path().filename()));
+    for (int i=0;i<(int)args.size();i++)
+    {
+        if (skills.contains(args[i]))
+        {
+            paths.insert(args[i]);
+            args.erase(std::next(args.begin(), i));
+            --i;
+        }
+    }
+    for (const auto &arg : args)
+        std::cerr << arg << "\n";
     if (fs::exists(".claude/skills/"))
     {
         for (const auto& entry : fs::directory_iterator(".claude/skills/"))
         {
             if (entry.is_directory())
             {
-                std::cerr << entry.path() << "\n";
                 for (const auto& file : fs::directory_iterator(entry.path()))
                 {
                     if (file.is_regular_file() && file.path().filename()=="SKILL.md")
@@ -51,7 +79,7 @@ int main(int argc, char* argv[]) {
                             std::string name="";
                             std::string desc="";
                             int pos=0;
-                            while (pos<content.size())
+                            while (pos<(int)content.size())
                             {
                                 std::string nxt = getNextWord (content, pos, "\n\r\t -:");
                                 if (nxt=="name")
@@ -60,10 +88,51 @@ int main(int argc, char* argv[]) {
                                 {
                                     ++pos;
                                     desc = getNextWord (content, pos, "-");
+                                    break;
                                 }
                             }
+                            for (int i=(int)content.size()-1;i>=2;i--)
+                            {
+                                if (content[i]==content[i-1] && content[i]==content[i-2] && content[i]=='-')
+                                {
+                                    pos=i+1;
+                                    break;
+                                }
+                            }
+                            std::string content_description = content.substr(pos, (int)content.size()-pos);
+                            std::string final_content_desc="";
+                            for (int i=0;i<(int)content_description.size();i++)
+                            {
+                                if (content_description[i]=='$')
+                                {
+                                    i++;
+                                    std::string name = getNextWord(content_description, i, ",. \n\r\t:;");
+                                    i--;
+                                    if (name == "ARGUMENTS")
+                                    {
+                                        for (const auto& arg : args)
+                                            final_content_desc.append(arg+" ");
+                                        final_content_desc.pop_back();
+                                    }
+                                    else if (isdigit(name[0]))
+                                    {
+                                        int x=atoi(name.c_str());
+                                        if (x<(int)args.size())
+                                            final_content_desc.append(args[x]);
+                                    }
+                                    else if (name.substr(0, 9)=="ARGUMENTS")
+                                    {
+                                        int x=atoi(name.substr(10, (int)name.size()-11).c_str());
+                                        if (x<(int)args.size())
+                                            final_content_desc.append(args[x]);
+                                    }
+                                }
+                                else
+                                    final_content_desc.append(1, content_description[i]);
+                            }
+                            std::cerr << final_content_desc << "\n";
+                            content_desc_skills["/"+std::string(entry.path().filename())]=final_content_desc;
                             wr+="- "+name+":"+desc;
-                            skills.insert(name);
                         }
                         else
                             std::cerr << "Couldn't open SKILL.md for " << entry.path().filename() << "!\n";
@@ -72,32 +141,11 @@ int main(int argc, char* argv[]) {
             }
         }
     }
-    if (!prompt.empty() && prompt[0]=='/')
-    {
-        std::vector<std::string> paths;
-        int pos=0;
-        std::vector<std::string> args;
-        while (pos<prompt.size())
-        {
-            std::string nxt = getNextWord(prompt, pos, " ");
-            if (nxt.empty())
-                break;
-            if (nxt[0]=='/')
-            {
-                if (skills.contains(nxt.substr(1, (int)nxt.size()-1)))
-                    paths.push_back(nxt);
-                else
-                    args.push_back(nxt);
-            }
-            else
-                args.push_back(nxt);
-        }
-        prompt=".claude/skills"+paths[0]+"/SKILL.md";
-    }
+    for (const auto & name : skills)
+        std::cerr << name << "\n";
     json request_body = {
         {"model", "anthropic/claude-haiku-4.5"},
         {"messages", json::array({
-            {{"role", "user"}, {"content", prompt}},
             {{"role", "system"}, {"content", wr}}
         })},
         {"tools", json::array({
@@ -192,11 +240,16 @@ int main(int argc, char* argv[]) {
             }
         })}
     };
+    if (prompt[0]=='/')
+        request_body["messages"].push_back({{"role", "user"}, {"content", content_desc_skills[*paths.begin()]}});
+    else
+        for (const auto& [x, y] : content_desc_skills)
+            request_body["messages"].push_back({{"role", "user"}, {"content", y}});
     if (prompt.empty()) {
         std::cerr << "Prompt must not be empty" << std::endl;
         return 1;
     }
-
+    request_body["messages"].push_back({{"role", "user"}, {"content", prompt}});
     const char* api_key_env = std::getenv("OPENROUTER_API_KEY");
     const char* base_url_env = std::getenv("OPENROUTER_BASE_URL");
 
