@@ -132,8 +132,8 @@ int main(int argc, char* argv[]) {
                                 else
                                     final_content_desc.append(1, content_description[i]);
                             }
-                            std::cerr << final_content_desc << "\n";
-                            content_desc_skills["/"+std::string(entry.path().filename())]=final_content_desc;
+                            content_desc_skills["/"+std::string(entry.path().filename())]="Skill "+name+" (located at .claude/skills/"+std::string(entry.path().filename())+"):\n"+final_content_desc;
+                            std::cerr << "Skill "+name+" (located at .claude/skills/"+std::string(entry.path().filename())+"):\n"+final_content_desc << "\n";
                             wr+="- "+name+":"+desc;
                         }
                         else
