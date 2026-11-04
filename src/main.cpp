@@ -53,6 +53,8 @@ int main(int argc, char* argv[]) {
             args.erase(std::next(args.begin(), i));
             --i;
         }
+        else
+            break;
     }
     for (const auto &arg : args)
         std::cerr << arg << "\n";
@@ -241,7 +243,11 @@ int main(int argc, char* argv[]) {
         })}
     };
     if (prompt[0]=='/')
-        request_body["messages"].push_back({{"role", "user"}, {"content", content_desc_skills[*paths.begin()]}});
+    {
+
+        for (const auto& path : paths)
+            request_body["messages"].push_back({{"role", "user"}, {"content", content_desc_skills[path]}});
+    }
     else
         for (const auto& [x, y] : content_desc_skills)
             request_body["messages"].push_back({{"role", "user"}, {"content", y}});
