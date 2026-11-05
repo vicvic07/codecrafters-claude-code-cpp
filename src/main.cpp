@@ -239,6 +239,39 @@ int main(int argc, char* argv[]) {
                         }
                     }
                 }
+            },
+            {
+                {"type", "function"},
+                {"function",
+                    {
+                        {"name", "Skill"},
+                        {"description", "Load a skill's instructions into the conversation."},
+                        {"parameters",
+                            {
+                                {"required", json::array({
+                                        "name"
+                                })},
+                                {"type", "object"},
+                                {"properties",
+                                    {
+                                            {"name",
+                                                {
+                                                    {"type", "string"},
+                                                    {"description", "The name of the skill to use."}
+                                                }
+                                            },
+                                            {"args",
+                                                {
+                                                    {"type", "string"},
+                                                    {"description", "Optional arguments for the skill."}
+                                                }
+                                            }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         })}
     };
@@ -351,6 +384,18 @@ int main(int argc, char* argv[]) {
                         {"role", "tool"},
                         {"tool_call_id", id},
                         {"content", ret}
+                    };
+                    request_body["messages"].push_back(wr);
+                }
+                else if (name=="Skill")
+                {
+                    json args = json::parse(tool_calls["function"]["arguments"].get<std::string>());
+                    std::string name=args["name"];
+                    std::cerr << args.dump() << "\n";
+                    json wr = {
+                        {"role", "tool"},
+                        {"tool_call_id", id},
+                        {"content", content_desc_skills[name]}
                     };
                     request_body["messages"].push_back(wr);
                 }
