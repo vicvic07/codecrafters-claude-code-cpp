@@ -5,6 +5,7 @@
 #include <unistd.h>
 #include <future>
 
+#include "lsp_client.h"
 #include <cpr/cpr.h>
 #include <nlohmann/json.hpp>
 
@@ -30,6 +31,7 @@ std::vector<std::string> args;
 std::set<std::string> paths;
 std::map<std::string, std::string> content_desc_skills;
 std::map<std::string, std::map<std::string, std::string>> header_desc_skills;
+auto opt_ret=LSPClient::from_environment();
 std::string addArgs (std::string content_description, std::vector<std::string> args)
 {
     std::string final_content_desc="";
@@ -67,8 +69,6 @@ std::string addArgs (std::string content_description, std::vector<std::string> a
 std::string agent (json request_body)
 {
     std::string ret="";
-    for (const auto & message : request_body["messages"])
-        std::cerr << message << "\n";
     while (true)
     {
         cpr::Response response = cpr::Post(
@@ -175,7 +175,6 @@ std::string agent (json request_body)
                     std::string final_content_desc = addArgs(content_desc_skills["/"+name], fill_in);
                     if (header_desc_skills["/"+name].contains("context") && !header_desc_skills["/"+name]["context"].empty() && header_desc_skills["/"+name]["context"]=="fork")
                     {
-                        std::cerr << 1 << "\n";
                         json wr = {
                             {"role", "user"},
                             {"content", final_content_desc}
@@ -191,7 +190,6 @@ std::string agent (json request_body)
                             exit (1);
                         }
                         std::string result=ret.get();
-                        std::cerr << result << "\n";
                         return "Skill "+name+" ran and returned "+result;
                     }
                     else
@@ -203,6 +201,21 @@ std::string agent (json request_body)
                         };
                         request_body["messages"].push_back(wr);
                     }
+                }
+                else if (name=="LSP")
+                {
+                    json args = json::parse(tool_calls["function"]["arguments"].get<std::string>());
+                    json ret=json::object();
+                    if (opt_ret.has_value())
+                    {
+                        auto client = opt_ret.value();
+                    }
+                    json wr = {
+                        {"role", "tool"},
+                        {"tool_call_id", id},
+                        {"content", "blud67"}
+                    };
+                    request_body["messages"].push_back(wr);
                 }
             }
     }
@@ -297,7 +310,7 @@ int main(int argc, char* argv[])
                             }
                             std::string content_description = content.substr(pos, (int)content.size()-pos);
                             std::string final_content_desc = addArgs(content_description, args);
-                            content_desc_skills["/"+std::string(entry.path().filename())]="Skill "+name+" (located at .claude/skills/"+std::string(entry.path().filename())+") DO NOT ALWAYS RUN THE SKILL:\n"+final_content_desc;
+                            content_desc_skills["/"+std::string(entry.path().filename())]="Skill "+name+" (located at .claude/skills/"+std::string(entry.path().filename())+"): DO NOT ALWAYS RUN THE SKILL\n"+final_content_desc;
                             wr+="- "+name2+":"+desc;
                         }
                         else
@@ -428,6 +441,55 @@ int main(int argc, char* argv[])
                                                     {"description", "Optional arguments for the skill."}
                                                 }
                                             }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            {
+                {"type", "function"},
+                {"function",
+                    {
+                        {"name", "LSP"},
+                        {"description", "Returns the file, line, and character where a symbol is defined."},
+                        {"parameters",
+                            {
+                                {"required", json::array({
+                                        "operation", "filePath", "line", "character"
+                                })},
+                                {"type", "object"},
+                                {"properties",
+                                    {
+                                        {"operation",
+                                            {
+                                                {"type", "string"},
+                                                {"enum", json::array({
+                                                    "goToDefinition"
+                                                })}
+                                            }
+                                        },
+                                        {"filePath",
+                                            {
+                                                {"type", "string"},
+                                                {"description", "Absolute path, or a path relative to the agent's current working directory."}
+                                            }
+                                        },
+                                        {"line",
+                                            {
+                                                {"type", "integer"},
+                                                {"minimum", 1},
+                                                {"description", "1-based line number of the symbol."}
+                                            }
+                                        },
+                                        {"character",
+                                            {
+                                                {"type", "integer"},
+                                                {"minimum", 1},
+                                                {"description", "1-based character offset in UTF-16 code units (same as character count for ASCII)."}
+                                            }
+                                        }
                                     }
                                 }
                             }
