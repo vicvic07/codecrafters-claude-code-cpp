@@ -29,9 +29,9 @@ std::string api_key = api_key_env ? api_key_env : "";
 std::string base_url = base_url_env ? base_url_env : "https://openrouter.ai/api/v1";
 std::vector<std::string> args;
 std::set<std::string> paths;
+std::map<std::string, LSPClient> lsp_conns;
 std::map<std::string, std::string> content_desc_skills;
 std::map<std::string, std::map<std::string, std::string>> header_desc_skills;
-auto opt_ret=LSPClient::from_environment();
 std::string addArgs (std::string content_description, std::vector<std::string> args)
 {
     std::string final_content_desc="";
@@ -205,17 +205,85 @@ std::string agent (json request_body)
                 else if (name=="LSP")
                 {
                     json args = json::parse(tool_calls["function"]["arguments"].get<std::string>());
-                    json ret=json::object();
-                    if (opt_ret.has_value())
+                    std::string wd=std::getenv("PWD");
+                    std::cerr << args << "\n";
+                    if (!lsp_conns.contains(args["filePath"]))
                     {
-                        auto client = opt_ret.value();
+                        auto opt_ret=LSPClient::from_environment();
+                        if (opt_ret.has_value())
+                        {
+                            FILE *f;
+                            if (f=fopen((wd+"/"+args["filePath"].get<std::string>()).c_str(), "r"))
+                            {
+                                std::string contents;
+                                char buff[4096];
+                                while (size_t n=fread(buff, 1, sizeof(buff), f))
+                                    for (int i=0;i<n;i++)
+                                        contents.append(1, buff[i]);
+                                lsp_conns[args["filePath"]] = opt_ret.value();
+                                json notification_json = {
+                                    {"method", "textDocument/didOpen"},
+                                    {"params",
+                                        {
+                                            {"textDocument",
+                                            {
+                                                {"uri", "file://"+wd+"/"+args["filePath"].get<std::string>()},
+                                                {"languageId", "python"},
+                                                {"version", 1},
+                                                {"text", contents}
+                                            }
+                                            }
+                                        }
+                                    }
+                                };
+                                json ret=lsp_conns[args["filePath"]].call("notify", notification_json);
+                                ret=lsp_conns[args["filePath"]].call("configuration", {});
+                            }
+                            else
+                                std::cerr << "Couldn't open file: " << args["filePath"].get<std::string>() << "\n";
+                        }
                     }
-                    json wr = {
-                        {"role", "tool"},
-                        {"tool_call_id", id},
-                        {"content", "blud67"}
+                    json request_json = {
+                        {"method", "textDocument/definition"},
+                        {"params",
+                            {
+                                {"textDocument",
+                                    {
+                                        {"uri", "file://"+wd+"/"+args["filePath"].get<std::string>()},
+                                    }
+                                },
+                                {"position",
+                                    {
+                                        {"line", args["line"].get<int>()-1},
+                                        {"character", args["character"].get<int>()-1}
+                                    }
+                                }
+                            }
+                        }
                     };
-                    request_body["messages"].push_back(wr);
+                    json ret=lsp_conns[args["filePath"]].call("request", request_json);
+                    std::cerr << request_json << "\n" << ret << "\n";
+                    FILE *f;
+                    if (f=fopen(ret["uri"].get<std::string>().substr(7, (int)ret["uri"].get<std::string>().size()-7).c_str(), "r"))
+                    {
+                        char buff[4096];
+                        std::string contents;
+                        while (size_t n = fread(buff, 1, sizeof(buff), f))
+                            for (int i=0;i<n;i++)
+                                contents.append(1, buff[i]);
+                        std::string test_content=ret["uri"].get<std::string>().substr(7, (int)ret["uri"].get<std::string>().size()-7)+"\nStart (MENTION THIS IN YOUR RESPONSE AS \"start is at line {line}, at character {character}\" = "+std::to_string(ret["range"]["start"]["line"].get<int>()+1)+":"+std::to_string(ret["range"]["start"]["character"].get<int>()+1)+"\n"+"Also mention all of this:\n"+contents;
+                        std::cerr << test_content << "\n";
+                        std::string pass_content="Start is at line:character "+std::to_string(ret["range"]["start"]["line"].get<int>()+1)+":"+std::to_string(ret["range"]["start"]["character"].get<int>()+1)+"\nEnd is at line:character "+std::to_string(ret["range"]["end"]["line"].get<int>()+1)+":"+std::to_string(ret["range"]["end"]["character"].get<int>()+1)+"\nContents of "+ret["uri"].get<std::string>()+" are:\n"+"\""+contents+"\"";
+                        json wr = {
+                            {"role", "tool"},
+                            {"tool_call_id", id},
+                            {"content", test_content}
+                        };
+                        std::cerr << wr << "\n";
+                        request_body["messages"].push_back(wr);
+                    }
+                    else
+                        std::cerr << "Failed to open file: " << ret["uri"].get<std::string>().substr(7, (int)ret["uri"].get<std::string>().size()-7);
                 }
             }
     }
