@@ -213,8 +213,19 @@ std::string agent (json request_body)
                         if (opt_ret.has_value())
                         {
                             FILE *f;
-                            if (f=fopen((wd+"/"+args["filePath"].get<std::string>()).c_str(), "r"))
+                            std::string file_path = wd+"/"+args["filePath"].get<std::string>();
+                            if (f=fopen(file_path.c_str(), "r"))
                             {
+                                int pos=file_path.size()-1;
+                                std::string ext;
+                                while (pos>=0)
+                                {
+                                    ext+=file_path[pos];
+                                    if (file_path[pos]=='.')
+                                        break;
+                                    --pos;
+                                }
+                                std::reverse(ext.begin(), ext.end());
                                 std::string contents;
                                 char buff[4096];
                                 while (size_t n=fread(buff, 1, sizeof(buff), f))
@@ -228,7 +239,7 @@ std::string agent (json request_body)
                                             {"textDocument",
                                             {
                                                 {"uri", "file://"+wd+"/"+args["filePath"].get<std::string>()},
-                                                {"languageId", "python"},
+                                                {"languageId", lsp_conns[args["filePath"]].call("configuration", {})["extensionToLanguage"][ext]},
                                                 {"version", 1},
                                                 {"text", contents}
                                             }
@@ -237,7 +248,6 @@ std::string agent (json request_body)
                                     }
                                 };
                                 json ret=lsp_conns[args["filePath"]].call("notify", notification_json);
-                                ret=lsp_conns[args["filePath"]].call("configuration", {});
                             }
                             else
                                 std::cerr << "Couldn't open file: " << args["filePath"].get<std::string>() << "\n";
@@ -262,16 +272,18 @@ std::string agent (json request_body)
                         }
                     };
                     json ret=lsp_conns[args["filePath"]].call("request", request_json);
-                    std::cerr << request_json << "\n" << ret << "\n";
                     FILE *f;
-                    if (f=fopen(ret["uri"].get<std::string>().substr(7, (int)ret["uri"].get<std::string>().size()-7).c_str(), "r"))
+                    std::string file_path=ret["uri"].get<std::string>().substr(7, (int)ret["uri"].get<std::string>().size()-7);
+                    if (f=fopen(file_path.c_str(), "r"))
                     {
                         char buff[4096];
                         std::string contents;
                         while (size_t n = fread(buff, 1, sizeof(buff), f))
                             for (int i=0;i<n;i++)
                                 contents.append(1, buff[i]);
-                        std::string test_content=ret["uri"].get<std::string>().substr(7, (int)ret["uri"].get<std::string>().size()-7)+"\nStart (MENTION THIS IN YOUR RESPONSE AS \"start is at line {line}, at character {character}\" = "+std::to_string(ret["range"]["start"]["line"].get<int>()+1)+":"+std::to_string(ret["range"]["start"]["character"].get<int>()+1)+"\n"+"Also mention all of this:\n"+contents;
+                        std::string parse_ext="";
+                        int pos=file_path.size()-1;
+                        std::string test_content=file_path+"\nStart (MENTION THIS IN YOUR RESPONSE AS \"start is at line {line}, at character {character}\" = "+std::to_string(ret["range"]["start"]["line"].get<int>()+1)+":"+std::to_string(ret["range"]["start"]["character"].get<int>()+1)+"\n"+"Also mention all of this:\n"+contents;
                         std::cerr << test_content << "\n";
                         std::string pass_content="Start is at line:character "+std::to_string(ret["range"]["start"]["line"].get<int>()+1)+":"+std::to_string(ret["range"]["start"]["character"].get<int>()+1)+"\nEnd is at line:character "+std::to_string(ret["range"]["end"]["line"].get<int>()+1)+":"+std::to_string(ret["range"]["end"]["character"].get<int>()+1)+"\nContents of "+ret["uri"].get<std::string>()+" are:\n"+"\""+contents+"\"";
                         json wr = {
