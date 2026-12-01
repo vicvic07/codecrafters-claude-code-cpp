@@ -292,13 +292,14 @@ std::string agent (json request_body)
                     {
                         if (f=fopen(ret["uri"].get<std::string>().substr(7, (int)ret["uri"].get<std::string>().size()-7).c_str(), "r"))
                         {
-                            char buff[4096];
-                            std::string contents;
-                            while (size_t n = fread(buff, 1, sizeof(buff), f))
-                                for (int i=0;i<n;i++)
-                                    contents.append(1, buff[i]);
-                            std::string test_content=ret["uri"].get<std::string>().substr(7, (int)ret["uri"].get<std::string>().size()-7)+"\nStart (MENTION THIS IN YOUR RESPONSE AS \"start is at line {line}, at character {character}\" = "+std::to_string(ret["range"]["start"]["line"].get<int>()+1)+":"+std::to_string(ret["range"]["start"]["character"].get<int>()+1)+"\n"+"Also mention all of this:\n"+contents;
-                            std::string pass_content="Start is at line:character "+std::to_string(ret["range"]["start"]["line"].get<int>()+1)+":"+std::to_string(ret["range"]["start"]["character"].get<int>()+1)+"\nEnd is at line:character "+std::to_string(ret["range"]["end"]["line"].get<int>()+1)+":"+std::to_string(ret["range"]["end"]["character"].get<int>()+1)+"\nContents of "+ret["uri"].get<std::string>()+" are:\n"+"\""+contents+"\"";
+                            fseek(f, 0, SEEK_END);
+                            int sz=ftell(f);
+                            rewind(f);
+                            char *buff=(char *)malloc(sz);
+                            fread(buff, 1, sz, f);
+                            std::string test_content=ret["uri"].get<std::string>().substr(7, (int)ret["uri"].get<std::string>().size()-7)+"\nStart (MENTION THIS IN YOUR RESPONSE AS \"start is at line {line}, at character {character}\" = "+std::to_string(ret["range"]["start"]["line"].get<int>()+1)+":"+std::to_string(ret["range"]["start"]["character"].get<int>()+1)+"\n"+"Also mention all of this:\n";
+                            for (int i=0;i<sz;i++)
+                                test_content.append(1, buff[i]);
                             json wr = {
                                 {"role", "tool"},
                                 {"tool_call_id", id},
