@@ -257,8 +257,13 @@ std::string agent (json request_body)
                             else
                                 std::cerr << "Couldn't open file: " << args["filePath"].get<std::string>() << "\n";
                     }
+                    std::string op_type="textDocument/";
+                    if (args["operation"].get<std::string>()=="findReferences")
+                        op_type+="references";
+                    else
+                        op_type+="definition";
                     json request_json = {
-                        {"method", "textDocument/definition"},
+                        {"method", op_type},
                         {"params",
                             {
                                 {"textDocument",
@@ -271,6 +276,11 @@ std::string agent (json request_body)
                                         {"line", args["line"].get<int>()-1},
                                         {"character", args["character"].get<int>()-1}
                                     }
+                                },
+                                {"context",
+                                    {
+                                        {"includeDeclaration", true}
+                                    }
                                 }
                             }
                         }
@@ -278,26 +288,55 @@ std::string agent (json request_body)
                     json ret={};
                     ret=lsp -> call("request", request_json);
                     FILE *f;
-                    if (f=fopen(ret["uri"].get<std::string>().substr(7, (int)ret["uri"].get<std::string>().size()-7).c_str(), "r"))
+                    if (op_type=="textDocument/definition")
                     {
-                        char buff[4096];
-                        std::string contents;
-                        while (size_t n = fread(buff, 1, sizeof(buff), f))
-                            for (int i=0;i<n;i++)
-                                contents.append(1, buff[i]);
-                        std::string test_content=ret["uri"].get<std::string>().substr(7, (int)ret["uri"].get<std::string>().size()-7)+"\nStart (MENTION THIS IN YOUR RESPONSE AS \"start is at line {line}, at character {character}\" = "+std::to_string(ret["range"]["start"]["line"].get<int>()+1)+":"+std::to_string(ret["range"]["start"]["character"].get<int>()+1)+"\n"+"Also mention all of this:\n"+contents;
-                        std::cerr << test_content << "\n";
-                        std::string pass_content="Start is at line:character "+std::to_string(ret["range"]["start"]["line"].get<int>()+1)+":"+std::to_string(ret["range"]["start"]["character"].get<int>()+1)+"\nEnd is at line:character "+std::to_string(ret["range"]["end"]["line"].get<int>()+1)+":"+std::to_string(ret["range"]["end"]["character"].get<int>()+1)+"\nContents of "+ret["uri"].get<std::string>()+" are:\n"+"\""+contents+"\"";
+                        if (f=fopen(ret["uri"].get<std::string>().substr(7, (int)ret["uri"].get<std::string>().size()-7).c_str(), "r"))
+                        {
+                            char buff[4096];
+                            std::string contents;
+                            while (size_t n = fread(buff, 1, sizeof(buff), f))
+                                for (int i=0;i<n;i++)
+                                    contents.append(1, buff[i]);
+                            std::string test_content=ret["uri"].get<std::string>().substr(7, (int)ret["uri"].get<std::string>().size()-7)+"\nStart (MENTION THIS IN YOUR RESPONSE AS \"start is at line {line}, at character {character}\" = "+std::to_string(ret["range"]["start"]["line"].get<int>()+1)+":"+std::to_string(ret["range"]["start"]["character"].get<int>()+1)+"\n"+"Also mention all of this:\n"+contents;
+                            std::string pass_content="Start is at line:character "+std::to_string(ret["range"]["start"]["line"].get<int>()+1)+":"+std::to_string(ret["range"]["start"]["character"].get<int>()+1)+"\nEnd is at line:character "+std::to_string(ret["range"]["end"]["line"].get<int>()+1)+":"+std::to_string(ret["range"]["end"]["character"].get<int>()+1)+"\nContents of "+ret["uri"].get<std::string>()+" are:\n"+"\""+contents+"\"";
+                            json wr = {
+                                {"role", "tool"},
+                                {"tool_call_id", id},
+                                {"content", test_content}
+                            };
+                            std::cerr << wr << "\n";
+                            request_body["messages"].push_back(wr);
+                        }
+                        else
+                            std::cerr << "Failed to open file: " << ret["uri"].get<std::string>().substr(7, (int)ret["uri"].get<std::string>().size()-7);
+                    }
+                    else
+                    {
+                        std::string test_content="";
+                        for (const auto& entry : ret)
+                        {
+                            if (f=fopen(entry["uri"].get<std::string>().substr(7, (int)entry["uri"].get<std::string>().size()-7).c_str(), "r"))
+                            {
+                                char buff[4096];
+                                std::string contents;
+                                while (size_t n = fread(buff, 1, sizeof(buff), f))
+                                    for (int i=0;i<n;i++)
+                                        contents.append(1, buff[i]);
+                                test_content+=entry["uri"].get<std::string>().substr(7, (int)entry["uri"].get<std::string>().size()-7)+"\nStart (MENTION THIS IN YOUR RESPONSE AS \"start is at line {line}, at character {character}\" = "+std::to_string(entry["range"]["start"]["line"].get<int>()+1)+":"+std::to_string(entry["range"]["start"]["character"].get<int>()+1)+"\n"+"Also mention all of this:\n"+contents;
+                                std::string pass_content="Start is at line:character "+std::to_string(entry["range"]["start"]["line"].get<int>()+1)+":"+std::to_string(entry["range"]["start"]["character"].get<int>()+1)+"\nEnd is at line:character "+std::to_string(entry["range"]["end"]["line"].get<int>()+1)+":"+std::to_string(entry["range"]["end"]["character"].get<int>()+1)+"\nContents of "+entry["uri"].get<std::string>()+" are:\n"+"\""+contents+"\"";
+                            }
+                            else
+                                std::cerr << "Failed to open file: " << entry["uri"].get<std::string>().substr(7, (int)entry["uri"].get<std::string>().size()-7);
+                        }
+                        if (test_content.empty())
+                            test_content="No references";
                         json wr = {
                             {"role", "tool"},
                             {"tool_call_id", id},
                             {"content", test_content}
                         };
-                        std::cerr << wr << "\n";
                         request_body["messages"].push_back(wr);
                     }
-                    else
-                        std::cerr << "Failed to open file: " << ret["uri"].get<std::string>().substr(7, (int)ret["uri"].get<std::string>().size()-7);
                 }
             }
     }
@@ -548,7 +587,7 @@ int main(int argc, char* argv[])
                                             {
                                                 {"type", "string"},
                                                 {"enum", json::array({
-                                                    "goToDefinition"
+                                                    "goToDefinition", "findReferences"
                                                 })}
                                             }
                                         },
