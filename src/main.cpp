@@ -326,13 +326,6 @@ std::string agent (json request_body)
                                 test_content.append(entry["uri"].get<std::string>().substr(7, (int)entry["uri"].get<std::string>().size()-7)+"\nStart (MENTION THIS IN YOUR RESPONSE AS \"start is at line {line}, at character {character}\" = "+std::to_string(entry["range"]["start"]["line"].get<int>()+1)+":"+std::to_string(entry["range"]["start"]["character"].get<int>()+1)+"\n"+"Also mention all of this:\n");
                                 for (int i=0;i<sz;i++)
                                     test_content.append(1, buff[i]);
-                                json wr = {
-                                    {"role", "tool"},
-                                    {"tool_call_id", id},
-                                    {"content", test_content}
-                                };
-                                std::cerr << wr << "\n";
-                                request_body["messages"].push_back(wr);
                             }
                             else
                                 std::cerr << "Failed to open file: " << entry["uri"].get<std::string>().substr(7, (int)entry["uri"].get<std::string>().size()-7);
