@@ -392,7 +392,7 @@ int main(int argc, char* argv[])
                             }
                             std::string content_description = content.substr(pos, (int)content.size()-pos);
                             std::string final_content_desc = addArgs(content_description, args);
-                            content_desc_skills["/"+std::string(entry.path().filename())]="Skill "+name+" (IMPORTANT!! located at .claude/skills/"+std::string(entry.path().filename())+"): \n"+final_content_desc;
+                            content_desc_skills["/"+std::string(entry.path().filename())]="Skill "+name+" (IMPORTANT!! located at .claude/skills/"+std::string(entry.path().filename())+", use this path when running bash scripts): \n"+final_content_desc;
                             wr+="- "+name2+":"+desc;
                         }
                         else
