@@ -71,6 +71,8 @@ std::string agent(json request_body)
     LSPClient* lsp;
     if (cond.has_value()) lsp = &cond.value();
     else lsp = nullptr;
+    if (lsp)
+        lsp->call("configuration", {});
     auto openConnection = [&](std::string path)
     {
         FILE* f;
@@ -84,7 +86,6 @@ std::string agent(json request_body)
             path_version[path] = 1;
             json notification_json = {{"method", "textDocument/didOpen"}, {"params", {{"textDocument", {{"uri", "file://" + wd + "/" + path}, {"languageId", "python"}, {"version", 1}, {"text", contents}}}}}};
             json ret = lsp->call("notify", notification_json);
-            ret = lsp->call("configuration", {});
         }
         else std::cerr << "Couldn't open file: " << path << "\n";
     };
@@ -113,33 +114,51 @@ std::string agent(json request_body)
     std::map<std::string, json> issues;
     auto queueWorker = [&] ()
     {
+        if (!lsp)
+            return;
         int last_cursor=0;
         json wr={{"after", last_cursor}, {"timeoutMs", 0}};
         while (true)
         {
             wr["after"]=last_cursor;
-            json ret=lsp->call("notifications", wr);
+            json ret={};
+            try
+            {
+                ret=lsp->call("notifications", wr);
+            }
+            catch (const std::runtime_error&e)
+            {
+                std::cerr << "AHAHSDHSADHUSAHDASHDHASDHSAHdashdhASHDASHDHASHDSAHDHAS";
+                std::cerr << e.what() << "\n";
+                continue;
+            }
             last_cursor=ret["cursor"];
             issues.clear();
             if (!ret.contains("notifications") || ret["notifications"].empty())
                 continue;
-            for (const auto issue : ret["notifications"])
+            try
             {
-                if (issue["method"].get<std::string>()!="textDocument/publishDiagnostics")
-                    continue;
-                std::string file_path = issue["params"]["uri"].get<std::string>().substr(8+wd.size(), (int)issue["params"]["uri"].get<std::string>().size()-8-wd.size());
-                std::lock_guard lk(issue_map_mutex);
+                for (const auto issue : ret["notifications"])
                 {
-                    if (issue["params"].contains("version"))
+                    if (issue["method"].get<std::string>()!="textDocument/publishDiagnostics")
+                        continue;
+                    std::string file_path = issue["params"]["uri"].get<std::string>().substr(8+wd.size(), (int)issue["params"]["uri"].get<std::string>().size()-8-wd.size());
+                    std::lock_guard lk(issue_map_mutex);
                     {
-                        if (issue["params"]["version"]==path_version[file_path])
+                        if (issue["params"].contains("version"))
+                        {
+                            if (issue["params"]["version"]==path_version[file_path])
+                                issues[file_path]=issue;
+                        }
+                        else
                             issues[file_path]=issue;
                     }
-                    else
-                        issues[file_path]=issue;
                 }
             }
-            std::cerr << std::endl << std::endl << "\n";
+            catch (const json::exception &e)
+            {
+                std::cerr << "gain problem uff" << e.what() << "\n";
+            }
         }
     };
     if (lsp)
@@ -157,16 +176,30 @@ std::string agent(json request_body)
             input.append("The following new diagnostic issues were detected:\n\n");
             {
                 std::lock_guard lk(issue_map_mutex);
-                for (const auto& [path, issue] : issues)
+                try
                 {
-                    input.append(path+":\n");
-                    if (issue.contains("params") && issue["params"].contains("diagnostics") && !issue["params"]["diagnostics"].empty())
-                    for (const auto& range : issue["params"]["diagnostics"])
+                    for (const auto& [path, issue] : issues)
                     {
-                        input.append("[Line "+std::to_string(range["range"]["start"]["line"].get<int>()+1)+":"+std::to_string(range["range"]["start"]["character"].get<int>()+1)+"] "+range["message"].get<std::string>()+"\n");
+                        input.append(path+":\n");
+                        if (issue.contains("params") && issue["params"].contains("diagnostics") && !issue["params"]["diagnostics"].empty())
+                            for (const auto& range : issue["params"]["diagnostics"])
+                            {
+                                try
+                                {
+                                    input.append("[Line "+std::to_string(range["range"]["start"]["line"].get<int>()+1)+":"+std::to_string(range["range"]["start"]["character"].get<int>()+1)+"] "+range["message"].get<std::string>()+"\n");
+                                }
+                                catch (const json::exception &e)
+                                {
+                                    std::cerr << "Huh" << e.what() << "\n";
+                                }
+                            }
                     }
+                    issues.clear();
                 }
-                issues.clear();
+                catch (const json::exception &e)
+                {
+                    std::cerr << "jSON" << e.what() << "\n";
+                }
             }
         };
         cpr::Response response = cpr::Post(cpr::Url{base_url + "/chat/completions"}, cpr::Header{{"Authorization", "Bearer " + api_key}, {"Content-Type", "application/json"}}, cpr::Body{request_body.dump()});
@@ -204,7 +237,6 @@ std::string agent(json request_body)
                     {
                         for (int i = 0; i < n; i++) file_contents.append(1, buff[i]);
                     }
-                    addIssues(file_contents);
                     json wr = {{"role", "tool"}, {"tool_call_id", id}, {"content", file_contents}};
                     request_body["messages"].push_back(wr);
                 }
@@ -311,10 +343,11 @@ std::string agent(json request_body)
                         fseek(f, 0, SEEK_END);
                         int sz = ftell(f);
                         rewind(f);
-                        char* buff = (char*)malloc(sz);
+                        char* buff = (char*)malloc(sz+1);
                         fread(buff, 1, sz, f);
-                        std::string test_content = ret["uri"].get<std::string>().substr(7, (int)ret["uri"].get<std::string>().size() - 7) + "\nStart (MENTION THIS IN YOUR RESPONSE AS \"start is at line {line}, at character {character}\" = " + std::to_string(ret["range"]["start"]["line"].get<int>() + 1) + ":" + std::to_string(ret["range"]["start"]["character"].get<int>() + 1) + "\n" + "Also mention all of this:\n";
+                        std::string test_content = ret["uri"].get<std::string>().substr(7, (int)ret["uri"].get<std::string>().size() - 7) + "\nStart (MENTION THIS IN YOUR RESPONSE AS \"start is at line {line}, at character {character}\" = " + std::to_string(ret["range"]["start"]["line"].get<int>() + 1) + ":" + std::to_string(ret["range"]["start"]["character"].get<int>() + 1) + "\n" + "Also mention all of this + THE FINAL ENDLINE!!!:\n";
                         for (int i = 0; i < sz; i++) test_content.append(1, buff[i]);
+                        free(buff);
                         test_content.append(1, '\n');
                         addIssues(test_content);
                         json wr = {{"role", "tool"}, {"tool_call_id", id}, {"content", test_content}};
@@ -336,6 +369,7 @@ std::string agent(json request_body)
                             fread(buff, 1, sz, f);
                             test_content.append(entry["uri"].get<std::string>().substr(7, (int)entry["uri"].get<std::string>().size() - 7) + "\nStart (MENTION THIS IN YOUR RESPONSE AS \"start is at line {line}, at character {character}\" = " + std::to_string(entry["range"]["start"]["line"].get<int>() + 1) + ":" + std::to_string(entry["range"]["start"]["character"].get<int>() + 1) + "\n" + "Also mention all of this:\n");
                             for (int i = 0; i < sz; i++) test_content.append(1, buff[i]);
+                            free(buff);
                         }
                         else std::cerr << "Failed to open file: " << entry["uri"].get<std::string>().substr(7, (int)entry["uri"].get<std::string>().size() - 7);
                     }
