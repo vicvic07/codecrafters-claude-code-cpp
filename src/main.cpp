@@ -127,7 +127,6 @@ std::string agent(json request_body)
             {
                 if (issue["method"].get<std::string>()!="textDocument/publishDiagnostics")
                     continue;
-                std::cerr << issue << "\n";
                 std::string file_path = issue["params"]["uri"].get<std::string>().substr(8+wd.size(), (int)issue["params"]["uri"].get<std::string>().size()-8-wd.size());
                 std::lock_guard lk(issue_map_mutex);
                 {
@@ -153,6 +152,8 @@ std::string agent(json request_body)
     {
         auto addIssues = [&] (std::string &input)
         {
+            if (!lsp)
+                return;
             input.append("The following new diagnostic issues were detected:\n\n");
             {
                 std::lock_guard lk(issue_map_mutex);
