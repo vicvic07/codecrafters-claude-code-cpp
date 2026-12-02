@@ -128,8 +128,7 @@ std::string agent(json request_body)
             }
             catch (const std::runtime_error&e)
             {
-                std::cerr << "AHAHSDHSADHUSAHDASHDHASDHSAHdashdhASHDASHDHASHDSAHDHAS";
-                std::cerr << e.what() << "\n";
+                std::cerr << "Runtime error: " << e.what() << "\n";
                 continue;
             }
             last_cursor=ret["cursor"];
@@ -190,7 +189,7 @@ std::string agent(json request_body)
                                 }
                                 catch (const json::exception &e)
                                 {
-                                    std::cerr << "Huh" << e.what() << "\n";
+                                    std::cerr << "json: " << e.what() << "\n";
                                 }
                             }
                     }
@@ -198,7 +197,7 @@ std::string agent(json request_body)
                 }
                 catch (const json::exception &e)
                 {
-                    std::cerr << "jSON" << e.what() << "\n";
+                    std::cerr << "json: " << e.what() << "\n";
                 }
             }
         };
