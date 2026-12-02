@@ -32,6 +32,7 @@ std::set<std::string> paths;
 std::map<std::string, int> lsp_conns;
 std::map<std::string, std::string> content_desc_skills;
 std::map<std::string, std::map<std::string, std::string>> header_desc_skills;
+std::map<std::string, int> path_version;
 std::string addArgs (std::string content_description, std::vector<std::string> args)
 {
     std::string final_content_desc="";
@@ -74,6 +75,39 @@ std::string agent (json request_body)
         lsp=&cond.value();
     else
         lsp=nullptr;
+    auto openConnection = [&] (std::string path)
+    {
+        FILE *f;
+                            if (f=fopen((wd+"/"+path).c_str(), "r"))
+                            {
+                                std::string contents;
+                                char buff[4096];
+                                while (size_t n=fread(buff, 1, sizeof(buff), f))
+                                    for (int i=0;i<n;i++)
+                                        contents.append(1, buff[i]);
+                                lsp_conns[path] = 1;
+                                json notification_json = {
+                                    {"method", "textDocument/didOpen"},
+                                    {"params",
+                                        {
+                                            {"textDocument",
+                                            {
+                                                {"uri", "file://"+wd+"/"+path},
+                                                {"languageId", "python"},
+                                                {"version", 1},
+                                                {"text", contents}
+                                            }
+                                            }
+                                        }
+                                    }
+                                };
+                                json ret=lsp -> call("notify", notification_json);
+                                ret=lsp -> call("configuration", {});
+
+                            }
+                            else
+                                std::cerr << "Couldn't open file: " << path << "\n";
+    };
     std::string ret="";
     while (true)
     {
@@ -134,6 +168,11 @@ std::string agent (json request_body)
                     std::string path=args["file_path"].get<std::string>();
                     std::string content=args["content"].get<std::string>();
                     std::ofstream g(path);
+                    if (path_version.contains(path))
+                        path_version++;
+                    else
+                        path_version[path]=1;
+
                     g.write(content.c_str(), content.size());
                     json wr = {
                         {"role", "tool"},
@@ -226,36 +265,7 @@ std::string agent (json request_body)
                     std::cerr << args << "\n";
                     if (!lsp_conns.contains(args["filePath"]))
                     {
-                            FILE *f;
-                            if (f=fopen((wd+"/"+args["filePath"].get<std::string>()).c_str(), "r"))
-                            {
-                                std::string contents;
-                                char buff[4096];
-                                while (size_t n=fread(buff, 1, sizeof(buff), f))
-                                    for (int i=0;i<n;i++)
-                                        contents.append(1, buff[i]);
-                                lsp_conns[args["filePath"]] = 1;
-                                json notification_json = {
-                                    {"method", "textDocument/didOpen"},
-                                    {"params",
-                                        {
-                                            {"textDocument",
-                                            {
-                                                {"uri", "file://"+wd+"/"+args["filePath"].get<std::string>()},
-                                                {"languageId", "python"},
-                                                {"version", 1},
-                                                {"text", contents}
-                                            }
-                                            }
-                                        }
-                                    }
-                                };
-                                json ret=lsp -> call("notify", notification_json);
-                                ret=lsp -> call("configuration", {});
 
-                            }
-                            else
-                                std::cerr << "Couldn't open file: " << args["filePath"].get<std::string>() << "\n";
                     }
                     std::string op_type="textDocument/";
                     if (args["operation"].get<std::string>()=="findReferences")
@@ -300,6 +310,7 @@ std::string agent (json request_body)
                             std::string test_content=ret["uri"].get<std::string>().substr(7, (int)ret["uri"].get<std::string>().size()-7)+"\nStart (MENTION THIS IN YOUR RESPONSE AS \"start is at line {line}, at character {character}\" = "+std::to_string(ret["range"]["start"]["line"].get<int>()+1)+":"+std::to_string(ret["range"]["start"]["character"].get<int>()+1)+"\n"+"Also mention all of this:\n";
                             for (int i=0;i<sz;i++)
                                 test_content.append(1, buff[i]);
+                            test_content.append(1, '\n');
                             json wr = {
                                 {"role", "tool"},
                                 {"tool_call_id", id},
